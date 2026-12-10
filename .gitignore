@@ -1,0 +1,21 @@
+# 本地编辑器 / Cursor
+.cursor/
+.vscode/
+.idea/
+
+# 个人开发日志与求职文档（不公开）
+project_dev_log/
+# docs/
+
+# 构建产物与依赖
+**/node_modules/
+**/target/
+*.class
+*.jar
+!**/src/**/lib/*.jar
+
+# 备份与杂项
+*.bak
+*.log
+.DS_Store
+Thumbs.db

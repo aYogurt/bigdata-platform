@@ -1,0 +1,36 @@
+# Profile B · 准实时薄链路（仅 Kafka）
+# 依赖：Profile A 已启动（共用网络 hadoop，需 Spark + HDFS）
+# 测完请 stop，省内存。勿与 YARN 等重组件同时加开。
+
+services:
+  kafka:
+    image: bitnami/kafka:3.6.2
+    container_name: kafka
+    restart: unless-stopped
+    hostname: kafka
+    mem_limit: 768m
+    environment:
+      # KRaft：无 ZooKeeper，单节点
+      - KAFKA_CFG_NODE_ID=0
+      - KAFKA_CFG_PROCESS_ROLES=controller,broker
+      - KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=0@kafka:9093
+      - KAFKA_CFG_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093
+      - KAFKA_CFG_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092
+      - KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      - KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER
+      - KAFKA_CFG_INTER_BROKER_LISTENER_NAME=PLAINTEXT
+      - KAFKA_CFG_AUTO_CREATE_TOPICS_ENABLE=true
+      - KAFKA_CFG_OFFSETS_TOPIC_REPLICATION_FACTOR=1
+      - KAFKA_CFG_TRANSACTION_STATE_LOG_REPLICATION_FACTOR=1
+      - KAFKA_CFG_TRANSACTION_STATE_LOG_MIN_ISR=1
+      - ALLOW_PLAINTEXT_LISTENER=yes
+    ports:
+      # 宿主机一般不直接产消息；保留端口便于排查
+      - "9092:9092"
+    networks:
+      - hadoop
+
+networks:
+  hadoop:
+    external: true
+    name: hadoop

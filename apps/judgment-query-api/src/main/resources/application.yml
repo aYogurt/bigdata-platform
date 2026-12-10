@@ -1,0 +1,14 @@
+spring:
+  application:
+    name: judgment-query-api
+
+server:
+  port: 8088
+
+# Demo bridge: run SQL inside Profile A spark-master (avoids Hive JDBC/JDK17 clash)
+app:
+  spark:
+    docker-bin: docker
+    container: spark-master
+    sql-bin: spark/bin/spark-sql
+    timeout-seconds: 120

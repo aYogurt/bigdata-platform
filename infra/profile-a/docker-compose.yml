@@ -1,0 +1,176 @@
+# Profile A · 16G 瘦身伪分布式（单机多容器）
+# 默认 7 服务：HDFS + Hive + Spark Standalone
+# 可选：docker compose --profile yarn up -d  （Hive 聚合 SQL 需要 MR 时再开）
+# 刻意不做：Presto、YARN History、Spark History、Kafka
+#
+# 数据卷固定 E 盘：E:\Docker\hadoop-profile-a\
+
+services:
+  namenode:
+    image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
+    container_name: namenode
+    restart: unless-stopped
+    hostname: namenode
+    volumes:
+      - E:/Docker/hadoop-profile-a/namenode:/hadoop/dfs/name
+    environment:
+      - CLUSTER_NAME=profile-a
+    ports:
+      - "9870:9870"
+      - "9000:9000"
+    env_file:
+      - ./hadoop.env
+    mem_limit: 1g
+    networks:
+      - hadoop
+
+  datanode:
+    image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
+    container_name: datanode
+    restart: unless-stopped
+    hostname: datanode
+    depends_on:
+      - namenode
+    volumes:
+      - E:/Docker/hadoop-profile-a/datanode:/hadoop/dfs/data
+    environment:
+      SERVICE_PRECONDITION: "namenode:9870"
+    ports:
+      - "9864:9864"
+    env_file:
+      - ./hadoop.env
+    mem_limit: 1g
+    networks:
+      - hadoop
+
+  hive-metastore-postgresql:
+    image: bde2020/hive-metastore-postgresql:2.3.0
+    container_name: hive-metastore-postgresql
+    restart: unless-stopped
+    hostname: hive-metastore-postgresql
+    volumes:
+      - E:/Docker/hadoop-profile-a/hive-metastore:/var/lib/postgresql/data
+    mem_limit: 512m
+    networks:
+      - hadoop
+
+  hive-metastore:
+    image: bde2020/hive:2.3.2-postgresql-metastore
+    container_name: hive-metastore
+    restart: unless-stopped
+    hostname: hive-metastore
+    depends_on:
+      - namenode
+      - datanode
+      - hive-metastore-postgresql
+    environment:
+      SERVICE_PRECONDITION: "namenode:9870 datanode:9864 hive-metastore-postgresql:5432"
+    command: /opt/hive/bin/hive --service metastore
+    ports:
+      - "9083:9083"
+    env_file:
+      - ./hadoop.env
+    mem_limit: 1g
+    networks:
+      - hadoop
+
+  hive-server:
+    image: bde2020/hive:2.3.2-postgresql-metastore
+    container_name: hive-server
+    restart: unless-stopped
+    hostname: hive-server
+    depends_on:
+      - hive-metastore
+    environment:
+      # 修正上游 demo 写错的主机名（必须指向 PG 容器）
+      HIVE_SITE_CONF_javax_jdo_option_ConnectionURL: "jdbc:postgresql://hive-metastore-postgresql/metastore"
+      SERVICE_PRECONDITION: "hive-metastore:9083"
+    ports:
+      - "10000:10000"
+      - "10002:10002"
+    env_file:
+      - ./hadoop.env
+    mem_limit: 1g
+    networks:
+      - hadoop
+
+  spark-master:
+    image: bde2020/spark-master:3.1.1-hadoop3.2
+    container_name: spark-master
+    restart: unless-stopped
+    hostname: spark-master
+    depends_on:
+      - namenode
+      - datanode
+      - hive-metastore
+    environment:
+      - INIT_DAEMON_STEP=setup_spark
+    ports:
+      - "8080:8080"
+      # Host 7077 is often in Windows Hyper-V excluded ranges; container still listens on 7077.
+      - "17077:7077"
+      - "14040:4040"
+    env_file:
+      - ./hadoop.env
+    mem_limit: 1536m
+    networks:
+      - hadoop
+
+  spark-worker:
+    image: bde2020/spark-worker:3.1.1-hadoop3.2
+    container_name: spark-worker
+    restart: unless-stopped
+    hostname: spark-worker
+    depends_on:
+      - spark-master
+    environment:
+      - SPARK_MASTER=spark://spark-master:7077
+      # worker 进程自身堆外再给 executor 留空间（与 conf/spark-defaults 对齐）
+      - SPARK_WORKER_MEMORY=3g
+      - SPARK_WORKER_CORES=2
+    ports:
+      - "8081:8081"
+    env_file:
+      - ./hadoop.env
+    mem_limit: 3584m
+    networks:
+      - hadoop
+
+  # ---------- 可选：Hive 跑聚合（默认 MR）时再开 ----------
+  resourcemanager:
+    profiles: ["yarn"]
+    image: bde2020/hadoop-resourcemanager:2.0.0-hadoop3.2.1-java8
+    container_name: resourcemanager
+    restart: unless-stopped
+    hostname: resourcemanager
+    environment:
+      SERVICE_PRECONDITION: "namenode:9000 namenode:9870 datanode:9864"
+    ports:
+      - "8088:8088"
+    env_file:
+      - ./hadoop.env
+    mem_limit: 1g
+    networks:
+      - hadoop
+
+  nodemanager:
+    profiles: ["yarn"]
+    image: bde2020/hadoop-nodemanager:2.0.0-hadoop3.2.1-java8
+    container_name: nodemanager
+    restart: unless-stopped
+    hostname: nodemanager
+    depends_on:
+      - resourcemanager
+    environment:
+      SERVICE_PRECONDITION: "namenode:9000 namenode:9870 datanode:9864 resourcemanager:8088"
+    ports:
+      - "8042:8042"
+    env_file:
+      - ./hadoop.env
+    mem_limit: 2g
+    networks:
+      - hadoop
+
+networks:
+  hadoop:
+    name: hadoop
